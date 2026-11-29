@@ -596,7 +596,7 @@ impl OfflineGgufSession {
                 output.push(text.to_string());
             }
         }
-        Ok(output.join(" "))
+        Ok(crate::transcription::chunk_seams::join_chunk_texts(&output))
     }
 
     /// [`Self::transcribe_chunked`] with the model's own segment and word
@@ -646,7 +646,7 @@ impl OfflineGgufSession {
             timed.segments.extend(spans.segments);
             timed.words.extend(spans.words);
         }
-        timed.text = texts.join(" ");
+        timed.text = crate::transcription::chunk_seams::join_chunk_texts(&texts);
         Ok(timed)
     }
 }

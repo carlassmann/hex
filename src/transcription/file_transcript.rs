@@ -251,7 +251,7 @@ fn transcribe_pieces(
             total.map(|total| (pieces.position_ms() as f32 / total as f32).clamp(0.0, 1.0));
         progress(fraction);
     }
-    let text = texts.join(" ");
+    let text = crate::transcription::chunk_seams::join_chunk_texts(&texts);
     if text.trim().is_empty() {
         return Err(FileTranscriptError::NoSpeech {
             path: source.to_path_buf(),

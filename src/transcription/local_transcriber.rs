@@ -876,7 +876,7 @@ impl LocalTranscriber {
                     .filter_map(|w| span(offset, w.t0_ms, w.t1_ms, w.text)),
             );
         }
-        timed.text = texts.join(" ");
+        timed.text = crate::transcription::chunk_seams::join_chunk_texts(&texts);
         Ok(timed)
     }
 

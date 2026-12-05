@@ -1016,9 +1016,12 @@ final class DictationController {
                     preferences: session.preferences,
                     language: session.language
                 )
-                let stages = await pipeline.run(rawText) { tagged in
-                    await self.cleanedTranscriptIfEnabled(tagged, session: session)
-                }
+                let sentByHex = await (activeTranscriber as? RemoteTranscriber)?.lastAnsweredByHex ?? false
+                let stages = sentByHex
+                    ? DictationPipeline.Stages.asSent(rawText)
+                    : await pipeline.run(rawText) { tagged in
+                        await self.cleanedTranscriptIfEnabled(tagged, session: session)
+                    }
                 let translated = stages.translated
                 self.transcriptionTracker.end()
                 guard self.jobGeneration == captureGeneration, !Task.isCancelled else {

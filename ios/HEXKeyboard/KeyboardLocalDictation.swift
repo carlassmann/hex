@@ -1084,13 +1084,16 @@ final class KeyboardLocalDictation {
             defer { Self.transcribingJobs.remove(job.id) }
             let started = Date()
             do {
-                let (heard, language, engine) = try await Self.transcribe(url, hints: hints, audioSeconds: seconds, streamed: remote)
+                let (heard, language, engine, sentByHex) = try await Self.transcribe(url, hints: hints, audioSeconds: seconds, streamed: remote)
                 // A recording left for the next keyboard stays until its text is held.
                 if !job.interrupted { try? FileManager.default.removeItem(at: url) }
                 let locale = language.identifier
-                // The app's steps (but Apple Intelligence's cleanup), snapshotted at capture start.
+                // The app's steps (but Apple Intelligence's cleanup), snapshotted at capture start;
+                // the paired Hex's text goes in as sent.
                 let pipeline = DictationPipeline(preferences: preferences, language: locale)
-                let steps = await pipeline.run(heard, translationSource: language.locale.language)
+                let steps = sentByHex
+                    ? DictationPipeline.Stages.asSent(heard)
+                    : await pipeline.run(heard, translationSource: language.locale.language)
                 let translated = steps.translated
                 let text = steps.formatted
                 KeyboardProbeLog.shared.write("transcribed in \(String(format: "%.2f", Date().timeIntervalSince(started))) s: \(text.count) chars \(KeyboardProbeLog.memory())")
@@ -1169,18 +1172,21 @@ final class KeyboardLocalDictation {
     @available(iOS 26.0, *)
     private static func transcribe(
         _ url: URL, hints: [String], audioSeconds: Double, streamed: KeyboardRemoteFeed? = nil
-    ) async throws -> (String, SpeechLanguage, String) {
-        let onThisIPhone = { try await KeyboardTranscription.transcribe(url, hints: hints, audioSeconds: audioSeconds) }
+    ) async throws -> (String, SpeechLanguage, String, sentByHex: Bool) {
+        let onThisIPhone = {
+            let (text, language, engine) = try await KeyboardTranscription.transcribe(url, hints: hints, audioSeconds: audioSeconds)
+            return (text, language, engine, sentByHex: false)
+        }
         guard let paired = PairedHexStore.load() else {
             streamed?.cancel()
             return try await onThisIPhone()
         }
         if let text = try await streamed?.text() {
-            return (text, pairedHexLanguage, paired.hex.name)
+            return (text, pairedHexLanguage, paired.hex.name, sentByHex: true)
         }
         do {
             let text = try await KeyboardRemoteTranscription.transcribe(url, on: paired.hex, token: paired.token)
-            return (text, pairedHexLanguage, paired.hex.name)
+            return (text, pairedHexLanguage, paired.hex.name, sentByHex: true)
         } catch let unavailable as KeyboardRemoteTranscription.Unavailable {
             KeyboardProbeLog.shared.write("remote unavailable: \(unavailable.localizedDescription)")
             guard PairedHexStore.fallsBackToDevice else { throw unavailable }

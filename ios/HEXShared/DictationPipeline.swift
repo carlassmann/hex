@@ -280,6 +280,22 @@ nonisolated struct DictationPipeline: Sendable {
         var translationFailure: TranslationFailure?
         /// What Hex inserts.
         var formatted: String
+
+        /// A paired Hex's text, which already went through that Hex's own Modes: it goes in as
+        /// sent, every step here leaving it alone (none knows its language: on Automatic with
+        /// English and Deutsch, the English fillers took every German "er").
+        static func asSent(_ text: String) -> Stages {
+            Stages(
+                heard: text,
+                fixed: text,
+                spelled: text,
+                tagged: text,
+                cleaned: text,
+                translated: nil,
+                translationFailure: nil,
+                formatted: text
+            )
+        }
     }
 
     /// `translationSource` is the dictation language as Apple Speech names it; nil reads

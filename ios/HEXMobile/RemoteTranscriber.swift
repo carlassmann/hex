@@ -88,6 +88,9 @@ actor RemoteTranscriber: LocalTranscribing {
     private var fallbackPrepared = false
     private let session: URLSession
     private var stream: RemoteStream?
+    /// Whether the last transcript came from the paired Hex rather than the fallback, so it
+    /// goes in as sent (`DictationPipeline.Stages.asSent`).
+    private(set) var lastAnsweredByHex = false
 
     var languageName: String {
         "Set on \(hex.name)"
@@ -147,8 +150,11 @@ actor RemoteTranscriber: LocalTranscribing {
         let stream = self.stream?.audioURL == audioURL ? self.stream : nil
         if stream != nil { self.stream = nil }
         var reason: String
+        lastAnsweredByHex = false
         do {
-            return try await transcribeRemotely(audioURL, stream: stream, progress: progress)
+            let text = try await transcribeRemotely(audioURL, stream: stream, progress: progress)
+            lastAnsweredByHex = true
+            return text
         } catch {
             if error is CancellationError || Task.isCancelled { throw CancellationError() }
             reason = Self.reason(error)

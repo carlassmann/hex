@@ -126,6 +126,8 @@ rustPlatform.buildRustPackage (finalAttrs: {
       ../ios/HEXMobile/CleanupV3/CleanupV3Engine.swift
       # The Labs registry's published copy: a Rust test compares it to the registry.
       ../site/src/labs.json
+      # The Transcribe again example a transform test runs.
+      ../docs/examples/retry-transcripts.ts
       ../macos/HexMicrophoneDriver/Info.plist
       # The updater's and driver install's code-signature requirements, read at
       # compile time by src/updater/macos.rs and src/audio/hex_microphone.rs.

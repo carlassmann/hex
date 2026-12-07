@@ -11,17 +11,20 @@ const ABBREVIATIONS: &[&str] = &[
 ];
 
 pub(crate) fn join_chunk_texts(texts: &[String]) -> String {
-    let mut joined = String::new();
-    for text in texts {
-        if !joined.is_empty() {
-            if continues_in_lowercase(text) {
-                drop_seam_period(&mut joined);
-            }
-            joined.push(' ');
+    without_seam_periods(texts).join(" ")
+}
+
+/// `texts` with each chunk's closing period dropped where the next chunk
+/// continues the sentence in lowercase, for callers that join the pieces
+/// themselves (`cjk_spacing::join_pieces`).
+pub(crate) fn without_seam_periods(texts: &[String]) -> Vec<String> {
+    let mut pieces = texts.to_vec();
+    for index in 1..pieces.len() {
+        if continues_in_lowercase(&pieces[index]) {
+            drop_seam_period(&mut pieces[index - 1]);
         }
-        joined.push_str(text);
     }
-    joined
+    pieces
 }
 
 fn continues_in_lowercase(text: &str) -> bool {
@@ -88,6 +91,15 @@ mod tests {
         assert_eq!(join(&["richtig K.O.", "von den"]), "richtig K.O. von den");
         assert_eq!(join(&["und dann...", "weiter"]), "und dann... weiter");
         assert_eq!(join(&["Wirklich?", "ja"]), "Wirklich? ja");
+    }
+
+    #[test]
+    fn spaceless_joins_get_the_same_seams() {
+        let pieces = without_seam_periods(&["so zu konfigurieren.".into(), "dass dabei".into()]);
+        assert_eq!(
+            crate::transcription::cjk_spacing::join_pieces(pieces.iter().map(String::as_str)),
+            "so zu konfigurieren dass dabei"
+        );
     }
 
     #[test]

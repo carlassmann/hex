@@ -87,9 +87,14 @@ pub(in crate::local_api) fn forwarded(command: &ControlCommand) -> Option<Contro
     let connection = crate::remote::client::active()?;
     Some(
         match crate::remote::settings::forward(&connection, command.clone()) {
-            Ok(ControlReply::Done { message, changed }) => ControlReply::Done {
+            Ok(ControlReply::Done {
+                message,
+                changed,
+                id,
+            }) => ControlReply::Done {
                 message: format!("{message} (on {})", connection.machine_label),
                 changed,
+                id,
             },
             Ok(reply) => reply,
             Err(error) => ControlReply::from(ControlError::new(

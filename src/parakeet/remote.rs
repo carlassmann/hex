@@ -7,7 +7,9 @@ use std::time::Instant;
 use super::TranscriptionTarget;
 use crate::dictation::context::ContextSnapshot;
 use crate::dictation::processor::{Processed, ProcessingObservation};
-use crate::transcription::engine::{LiveStream, Offline, PendingTranscript, TranscriptionEngine};
+use crate::transcription::engine::{
+    LiveStream, Offline, PauseChunks, PendingTranscript, TranscriptionEngine,
+};
 
 /// Where a job's transcript comes from.
 pub(super) enum JobTranscript {
@@ -43,6 +45,7 @@ impl JobTranscript {
         target: TranscriptionTarget,
         engine: &Arc<TranscriptionEngine>,
         stream: Option<LiveStream>,
+        pause_chunks: Option<PauseChunks>,
         samples: Vec<f32>,
         offline: Offline,
     ) -> Result<Self, &'static str> {
@@ -54,12 +57,13 @@ impl JobTranscript {
         .flatten();
         let Some(connection) = remote else {
             return engine
-                .finish_with(stream, samples, offline)
+                .finish_with_chunks(stream, pause_chunks, samples, offline)
                 .map(Self::Local)
                 .map_err(|_| "dictation worker is unavailable");
         };
-        // Dropping a live stream cancels it; the clip goes as a whole.
+        // Dropping a live stream or pause chunks cancels them; the clip goes as a whole.
         drop(stream);
+        drop(pause_chunks);
         Ok(Self::Remote {
             connection,
             samples,
@@ -73,13 +77,14 @@ impl JobTranscript {
         self,
         target: TranscriptionTarget,
         audio_ms: u64,
-        context: &ContextSnapshot,
+        context: &mut ContextSnapshot,
         stop_phrase: Option<&str>,
     ) -> (Result<String, String>, Option<Processed>) {
         match self {
-            Self::Local(transcript) => {
-                (local_text(transcript, target, audio_ms, stop_phrase), None)
-            }
+            Self::Local(transcript) => (
+                local_text(transcript, target, audio_ms, context, stop_phrase),
+                None,
+            ),
             Self::Remote {
                 connection,
                 samples,
@@ -99,7 +104,7 @@ impl JobTranscript {
                         .foreground(samples, offline)
                         .map_err(|error| format!("{error:#}"))
                         .and_then(|transcript| {
-                            local_text(transcript, target, audio_ms, stop_phrase)
+                            local_text(transcript, target, audio_ms, context, stop_phrase)
                         }),
                     None,
                 ),
@@ -145,6 +150,7 @@ fn local_text(
     transcript: PendingTranscript,
     target: TranscriptionTarget,
     audio_ms: u64,
+    context: &mut ContextSnapshot,
     stop_phrase: Option<&str>,
 ) -> Result<String, String> {
     transcript.wait().map(|transcribed| {
@@ -154,6 +160,7 @@ fn local_text(
             audio_ms,
             "transcribed dictation"
         );
+        context.transcription_model = transcribed.model;
         let raw = transcribed.text;
         // Labs › Stop phrase: the words that finished this capture never
         // reach the text, and a capture that was only the phrase reads as

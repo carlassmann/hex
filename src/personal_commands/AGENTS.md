@@ -2,56 +2,14 @@
 
 <!-- Hex writes this file and replaces it when it changes. -->
 
-This folder configures custom text transformations for Hex. Edit
-`hex.config.ts` (or `hex.config.js`; keep only one). `hex.d.ts` types the
-`@hex/commands` module; Hex owns it, so do not edit it.
+This folder configures custom text transformations for Hex. Edit `hex.config.ts` (or `hex.config.js`; keep only one). `hex.d.ts` types `@hex/commands` and is managed by Hex.
 
-Hex runs the config itself in an embedded JavaScript engine (QuickJS) and
-reloads it about a third of a second after any `.ts`, `.js`, `.mjs`, `.mts`,
-or `.json` file here changes. A config that fails to load keeps the previous
-one active; the error, with its file, line, and column, shows in the Modes
-pane's Transformations section. No install step and no Node, Bun, or npm are
-involved.
+Hex runs the config in an embedded QuickJS engine and hot-reloads after local `.ts`/`.js`/`.json` edits (type annotations are erased in place; enums, namespaces, parameter properties, and `import x = require()` are unsupported). No Node, Bun, or npm packages are used.
 
-## What a script can do
-
-- Plain modern JavaScript (ES2023 modules). TypeScript works too: Hex erases
-  type annotations, interfaces, type aliases, generics, `as`, `satisfies`, and
-  `!` before running, keeping lines and columns. Syntax that would need
-  generated code is rejected: enums, namespaces, constructor parameter
-  properties, and `import x = require()`.
-- Import `@hex/commands`, `node:child_process` (`exec`, `execFile`),
-  `node:util` (`promisify`), and other files in this folder by relative path
-  (`./lib.ts`, `./data.json`). npm packages are not available.
-- `fetch` (WHATWG, string bodies, no streaming), `setTimeout`,
-  `AbortController`, and `AbortSignal` exist. No filesystem, environment,
-  `process`, or `require`. `console.log` writes to Hex's log.
-- `fetch` and `node:child_process` work only after the person allows this
-  config in Hex's Output pane; any edit asks again. Use `execFile` with an
-  argument array (and the `input` option for stdin) for anything involving
-  dictated text, never a shell command built from it.
-- With Labs › Transcribe again in transforms on, a dictation's
-  `context.transcript` names the speech model, language, duration, and
-  whether speech was heard, and `context.transcript.transcribeAgain({ model,
-  language })` hears the same audio with another installed model (at most 3
-  times per call). Transformations then also run on an empty transcript that
-  held speech.
-- Each transformation has `timeout` milliseconds: 1000 by default, 30000 when
-  the config uses `fetch`, programs, or `transcribeAgain`, 60000 at most. Past it, Hex aborts its
-  requests, ends its programs, and pastes the text unchanged. Scripts share a
-  64 MiB memory limit.
-
-The full API, with examples: https://anoma.ly/hex/docs/transforms
-
-To check types in an editor or agent, run `npx -y -p typescript tsc` here.
-
-## Transformations
-
-`transformations` registers named text functions that appear as optional
-final steps in Hex's dictation modes. Selected transformations run in order
-after the mode's corrections and optional AI rewrite. A transformation receives
-the text and the foreground context and returns the new text. If any
-transformation fails, Hex keeps the text from before the transformations.
+- Allowed imports: `@hex/commands`, `node:child_process` (`exec`, `execFile`), `node:util` (`promisify`), and relative files (`./lib.ts`, `./data.json`).
+- `fetch` and `node:child_process` run only after you approve the config in Hex's Output pane (pass dictated text via `execFile` args/`input`, never a shell string).
+- With Labs › Transcribe again in transforms on, `context.transcript` names the dictation's speech model, language, duration, and whether speech was heard, and `context.transcript.transcribeAgain({ model, language })` hears the same audio with another installed model (at most 3 times per call; a config using it gets the 30 s timeout). Transformations then also run on an empty transcript that held speech.
+- Check types locally with `npx -y -p typescript tsc`. Full contract, limits, and examples: https://anoma.ly/hex/docs/transforms
 
 ```ts
 import { defineHexConfig } from "@hex/commands"
@@ -67,5 +25,4 @@ export default defineHexConfig({
 })
 ```
 
-Do not reuse `lowercase`, `spongebob-case`, or `no-trailing-punctuation`; those
-IDs are Hex's native built-in transformations.
+Do not reuse built-in IDs (`lowercase`, `spongebob-case`, `no-trailing-punctuation`).

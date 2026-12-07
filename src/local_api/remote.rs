@@ -60,7 +60,17 @@ pub(super) fn start_listener(context: Arc<HttpContext>) -> Option<JoinHandle<()>
     let (ready, readiness) = mpsc::sync_channel(1);
     let worker = thread::Builder::new()
         .name("remote-api".into())
-        .spawn(move || serve(listener, context, handle_request, ready))
+        // No shutdown event: on Windows its accept loop polls each second.
+        .spawn(move || {
+            serve(
+                listener,
+                context,
+                handle_request,
+                ready,
+                #[cfg(windows)]
+                None,
+            )
+        })
         .inspect_err(|error| tracing::warn!(%error, "could not start the remote listener"))
         .ok()?;
     if readiness.recv_timeout(Duration::from_secs(1)) != Ok(true) {

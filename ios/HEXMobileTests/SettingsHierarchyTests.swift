@@ -16,6 +16,18 @@ final class SettingsHierarchyTests: XCTestCase {
         defaults.removePersistentDomain(forName: suiteName)
     }
 
+    func testWideWindowsWidenThePageColumnAndThePracticeField() {
+        // An iPhone keeps its column, the practice step included.
+        XCTAssertEqual(HexLayout.column(for: .compact), 500)
+        XCTAssertEqual(HexLayout.practiceColumn(for: .compact), 500)
+        // A wide window's pages take the wider column, and the practice step the whole safe area.
+        XCTAssertEqual(HexLayout.column(for: .regular), 680)
+        XCTAssertNil(HexLayout.practiceColumn(for: .regular))
+        // No size class reads as an iPhone.
+        XCTAssertEqual(HexLayout.column(for: nil), 500)
+        XCTAssertEqual(HexLayout.practiceColumn(for: nil), 500)
+    }
+
     func testLiveDictationModeMapsCleanlyToExistingSettingsKeys() {
         let settings = LiveDictationSettings(defaults: defaults)
         // Default: preview on, typing off -> .preview
@@ -47,6 +59,49 @@ final class SettingsHierarchyTests: XCTestCase {
         XCTAssertEqual(LiveDictationMode.read(from: settings), .typeIntoField)
     }
 
+    // MARK: - Labs › Smart context autocorrect
+
+    @MainActor
+    func testSmartContextAutocorrectIsOffUntilTurnedOnAndSaysWhereItsModelStands() {
+        let settings = FullKeyboardSettings(defaults: defaults)
+        XCTAssertFalse(settings.smartContextAutocorrect, "off by default, like every experiment")
+        settings.applyLaunchArguments(["HEX", "--experiment-quick-accents"])
+        XCTAssertFalse(settings.smartContextAutocorrect)
+        settings.applyLaunchArguments(["HEX", FullKeyboardSettings.smartContextLaunchArgument])
+        XCTAssertTrue(settings.smartContextAutocorrect)
+        XCTAssertEqual(defaults.object(forKey: "experiments.smartContextAutocorrect") as? Bool, true)
+        settings.smartContextAutocorrect = false
+        XCTAssertFalse(FullKeyboardSettings(defaults: defaults).smartContextAutocorrect)
+        // Without the App Group (no Full Access) it reads off.
+        XCTAssertFalse(FullKeyboardSettings(defaults: nil).smartContextAutocorrect)
+
+        // The line under the switch, state by state, with the release's own size.
+        func line(_ state: TypingLMDownload.State, installed: Int64? = nil, eligible: Bool = true) -> String {
+            SmartContextStatus.line(eligible: eligible, state: state, installedBytes: installed)
+        }
+        XCTAssertEqual(line(.idle), "Not downloaded · 69.5\u{00A0}MB")
+        XCTAssertEqual(
+            SmartContextStatus.line(eligible: true, state: .idle, installedBytes: nil, downloadBytes: 35_000_000),
+            "Not downloaded · 35\u{00A0}MB"
+        )
+        XCTAssertEqual(line(.downloading(0.4)), "Downloading…")
+        XCTAssertEqual(line(.preparing), "Preparing model…")
+        XCTAssertEqual(line(.idle, installed: 72_000_000), "Ready")
+        XCTAssertEqual(line(.failed("It didn't download."), installed: nil), "It didn't download.")
+        XCTAssertEqual(line(.idle, eligible: false), "Needs an iPhone with 6 GB of memory")
+        XCTAssertEqual(line(.downloading(0.4), eligible: false), "Needs an iPhone with 6 GB of memory")
+
+        // The release Hex downloads is one pinned file from Hex's own releases.
+        let release = TypingLMModelStore.release
+        XCTAssertEqual(release.downloadURL.absoluteString, "https://github.com/anomalyco/hex/releases/download/ios-typing-lm-v1/HexTypingLM-38M-v1-fp16.zip")
+        XCTAssertEqual(release.bytes, 69_548_524)
+        XCTAssertEqual(release.sha256.count, 64)
+        // Room for the zip, what it unpacks to and the compiled copy at once.
+        XCTAssertGreaterThanOrEqual(TypingLMInstaller.freeSpaceNeeded, 300_000_000)
+        XCTAssertGreaterThan(TypingLMInstaller.freeSpaceNeeded, 3 * release.bytes)
+        XCTAssertTrue(release.compiledName.hasSuffix(".mlmodelc"))
+        XCTAssertEqual(TypingLMModelStore.archiveEntries, ["HexTypingLM.mlpackage", "tokenizer.json", "metadata.json", "LICENSES.md"])
+    }
     // MARK: - What's new
 
     private func list(_ version: String) -> WhatsNewRelease {
@@ -109,5 +164,61 @@ final class SettingsHierarchyTests: XCTestCase {
         for item in WhatsNew.releases.flatMap(\.items) {
             XCTAssertNotNil(UIImage(named: item.imageName), item.picture)
         }
+    }
+
+    // MARK: - Container-app review prompt
+
+    @MainActor
+    func testKeyboardBridgeTracksSuccessfulDictationCount() {
+        let bridge = KeyboardBridge(defaults: defaults)
+        XCTAssertEqual(bridge.successfulDictationCount, 0)
+        XCTAssertEqual(bridge.recordSuccessfulDictation(), 1)
+        XCTAssertEqual(bridge.recordSuccessfulDictation(), 2)
+        XCTAssertEqual(bridge.successfulDictationCount, 2)
+        XCTAssertEqual(defaults.integer(forKey: "successful_dictation_count"), 2)
+    }
+
+    @MainActor
+    func testReviewPromptWaitsForTenDictationsAndFiresOncePerVersion() {
+        let calm = ReviewPromptMoment()
+        XCTAssertFalse(ReviewPrompt.shouldPrompt(dictationCount: 0, currentVersion: "1.0.6", defaults: defaults, at: calm))
+        XCTAssertFalse(ReviewPrompt.shouldPrompt(dictationCount: 9, currentVersion: "1.0.6", defaults: defaults, at: calm))
+        XCTAssertTrue(ReviewPrompt.shouldPrompt(dictationCount: 10, currentVersion: "1.0.6", defaults: defaults, at: calm))
+
+        ReviewPrompt.recordPrompted(version: "1.0.6", defaults: defaults)
+        XCTAssertFalse(ReviewPrompt.shouldPrompt(dictationCount: 25, currentVersion: "1.0.6", defaults: defaults, at: calm))
+        // A newer App Store version may ask again once.
+        XCTAssertTrue(ReviewPrompt.shouldPrompt(dictationCount: 25, currentVersion: "1.0.7", defaults: defaults, at: calm))
+        XCTAssertFalse(ReviewPrompt.shouldPrompt(dictationCount: 25, currentVersion: "", defaults: defaults, at: calm))
+    }
+
+    @MainActor
+    func testReviewPromptBlocksDuringSetupLinksOrActiveDictation() {
+        let blocked = [
+            ReviewPromptMoment(openedByLink: true),
+            ReviewPromptMoment(setupComplete: false),
+            ReviewPromptMoment(setupSheet: true),
+            ReviewPromptMoment(settingsPage: true),
+            ReviewPromptMoment(presenting: true),
+            ReviewPromptMoment(dictationBusy: true),
+            ReviewPromptMoment(active: false),
+            ReviewPromptMoment(isSnapshot: true),
+        ]
+        for moment in blocked {
+            XCTAssertFalse(
+                ReviewPrompt.shouldPrompt(dictationCount: 12, currentVersion: "1.0.6", defaults: defaults, at: moment),
+                "\(moment)"
+            )
+        }
+    }
+
+    func testAppStoreReviewAndSiteLinksUseProductionURLs() {
+        XCTAssertEqual(HexLinks.site.absoluteString, "https://anoma.ly/hex")
+        XCTAssertEqual(HexLinks.privacyPolicy.absoluteString, "https://anoma.ly/hex/privacy")
+        XCTAssertEqual(HexLinks.support.absoluteString, "https://anoma.ly/hex/iphone")
+        XCTAssertEqual(
+            HexLinks.appStoreReview.absoluteString,
+            "itms-apps://itunes.apple.com/app/id6836837368?action=write-review"
+        )
     }
 }

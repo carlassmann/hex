@@ -86,7 +86,7 @@ final class KeyboardViewController: UIInputViewController {
     private lazy var barHaptics = UIImpactFeedbackGenerator(style: FullKeyboardView.keyTickStyle(hapticStrength))
     private var barCoreHaptics: CoreHapticsKeyTickDriver?
     /// Settings › Labs › Steadier key haptics as of the last bridge sync.
-    private var usesCoreHapticsKeyTicks = false
+    private var usesCoreHapticsKeyTicks = true
     /// Settings › Keyboard › Strength as of the last bridge sync.
     private var hapticStrength = KeyHapticStrength.light {
         didSet {
@@ -211,7 +211,15 @@ final class KeyboardViewController: UIInputViewController {
             self?.autoStartDictationIfPending()
             // Settings › Dictation › Speech model in keyboard: last, and it loads off the main thread.
             // After a memory warning it loads nothing, and says so.
-            if let self, self.isShown, self.hasFullAccess { KeyboardParakeet.shared.warmUp(memoryWarned: self.memoryWarned) }
+            if let self, self.isShown, self.hasFullAccess {
+                if KeyboardCohereNano.wantsTakeover() {
+                    KeyboardParakeet.shared.releaseForOtherModel()
+                    KeyboardCohereNano.shared.warmUp(memoryWarned: self.memoryWarned)
+                } else {
+                    KeyboardCohereNano.shared.releaseIfUnused()
+                    KeyboardParakeet.shared.warmUp(memoryWarned: self.memoryWarned)
+                }
+            }
         }
         launchWork = [lexicon, optional, autoStart]
         DispatchQueue.main.asyncAfter(deadline: .now() + KeyboardLaunchWork.afterFirstFrame, execute: lexicon)
@@ -1003,6 +1011,7 @@ final class KeyboardViewController: UIInputViewController {
         syncLocalDictationAvailability(access: effectiveFullAccess)
 
         guard effectiveFullAccess else {
+            localDictation.endWarmDucking()
             viewModel.applyBridgeState(
                 hasFullAccess: false,
                 snapshot: .offline,
@@ -1025,6 +1034,9 @@ final class KeyboardViewController: UIInputViewController {
         localDictation.healIfStalled(now: now)
         let localSnapshot = localDictation.snapshot(now: now)
         let appSnapshot = bridge.snapshot()
+        localDictation.syncWarmDucking(snapshot: appSnapshot,
+            eligible: isShown && !isRetired && viewModel.pendingCommand?.kind != .stop
+                && viewModel.pendingCommand?.kind != .cancel, now: now)
         let snap = localSnapshot ?? appSnapshot
         if let timeline = warmStartTimeline, timeline.observe(snap, now: now) { warmStartTimeline = nil }
         var insertedResult = false
@@ -1428,6 +1440,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func stopWarmDictation() {
+        localDictation.endWarmDucking()
         let now = Date().timeIntervalSince1970
         guard let jobID = viewModel.currentSnapshot.jobID ?? viewModel.pendingCommand?.jobID else { return }
         viewModel.setPendingCommand(
@@ -1439,6 +1452,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func cancelWarmDictation() {
+        localDictation.endWarmDucking()
         let now = Date().timeIntervalSince1970
         guard let jobID = viewModel.currentSnapshot.jobID ?? viewModel.pendingCommand?.jobID else { return }
         viewModel.setPendingCommand(

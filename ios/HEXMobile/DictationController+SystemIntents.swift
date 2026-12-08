@@ -46,9 +46,7 @@ extension DictationController {
 
         case .warmSession:
             if !keyboardSessionEnabled {
-                if warmDuration == .off {
-                    setWarmDuration(.fifteenMinutes)
-                }
+                // A Shortcut warms once; Off stays Off for future app opens.
                 requestWarmSession()
             }
             return nil

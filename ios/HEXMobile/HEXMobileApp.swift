@@ -141,7 +141,7 @@ struct HEXMobileApp: App {
                  ? "Your recordings will be transcribed on that Hex."
                  : "It replaces the Hex you're paired with now, and your recordings go there instead.")
         }
-        .onChange(of: scenePhase) { _, phase in
+        .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .background {
                 // The next open counts as plain again unless a link comes with it.
                 WhatsNew.openedByLink = false
@@ -152,6 +152,10 @@ struct HEXMobileApp: App {
                 dictation.appBecameActive()
                 // Settings › Dictation › Speech model in keyboard: picks its download up.
                 dictation.startKeyboardParakeetDownloadIfWanted()
+                // Settings › Labs › Smart context autocorrect: downloads its model on Wi-Fi.
+                TypingLMDownload.shared.startAutomaticallyIfNeeded()
+                // Settings › Labs › 14-language speech model: downloads on Wi-Fi when opted in.
+                CohereNanoDownload.shared.startAutomaticallyIfNeeded()
             }
         }
         #endif
